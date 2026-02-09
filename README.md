@@ -84,11 +84,12 @@ const DNS_TTL = 600;                               // Time-to-live for DNS respo
 
 ```
 ad-blocker/
-├── index.ts          # Main server code
-├── package.json      # Dependencies
-├── tsconfig.json     # TypeScript configuration
-├── bun.lock          # Bun lockfile
-└── README.md         # This file
+├── index.ts              # Main server code
+├── blocked-domains.ts    # Custom blocked domains list
+├── package.json          # Dependencies
+├── tsconfig.json         # TypeScript configuration
+├── bun.lock              # Bun lockfile
+└── README.md             # This file
 ```
 
 ## API
@@ -100,6 +101,9 @@ Downloads and parses the blocklist from the configured URL. Domains are stored i
 
 #### `forwardQuery(queryBuffer: Buffer, rinfo: dgram.RemoteInfo): void`
 Forwards allowed DNS queries to the upstream DNS server and relays the response back to the client.
+
+#### `loadCustomDomains(): void`
+Loads custom blocked domains from `blocked-domains.ts` into the blocklist. Called automatically after loading the main blocklist.
 
 ### Events
 
@@ -131,15 +135,28 @@ bun run tsc --noEmit
 
 ### Adding Custom Blocked Domains
 
-You can add domains programmatically:
+The easiest way to add custom domains is by editing the `blocked-domains.ts` file:
 
 ```typescript
-// Add custom domains
-blockedDomains.add("example-tracker.com");
-blockedDomains.add("annoying-ad-network.net");
+// blocked-domains.ts
+export const customBlockedDomains: string[] = [
+  "identify.hotjar.com",
+  "scripts.hotjar.com",
+  "api.tracker.com",
+  "ads.analytics.com",
+  // Add more domains here as needed
+];
 ```
 
-Or modify the `loadBlocklist()` function to load from additional sources.
+**To add new domains:**
+1. Open `blocked-domains.ts`
+2. Add your domains to the `customBlockedDomains` array
+3. Save the file
+4. Restart the server (or wait for the next auto-refresh in 24 hours)
+
+Domains are automatically loaded at startup and during every blocklist refresh cycle. All domains are stored in lowercase for case-insensitive matching.
+
+**Note:** You don't need to modify `index.ts` at all - just keep your custom domains in `blocked-domains.ts` and the server will handle the rest!
 
 ## Troubleshooting
 

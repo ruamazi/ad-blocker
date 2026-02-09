@@ -2,6 +2,7 @@ import dgram from "dgram";
 import * as packet from "dns-packet";
 import type { DecodedPacket } from "dns-packet";
 import axios from "axios";
+import { customBlockedDomains } from "./blocked-domains";
 
 // Configuration
 const PORT = 53;
@@ -24,7 +25,7 @@ async function loadBlocklist(): Promise<void> {
   const lines = response.data.split("\n");
 
   lines.forEach((line: string) => {
-   if (line.startsWith("0.0.0.0")) {
+   if (line.startsWith(SINKHOLE_IP)) {
     const parts = line.split(/\s+/); // Split by whitespace
     if (parts.length >= 2 && parts[1]) {
      // Store domains in lowercase for case-insensitive comparison
@@ -32,15 +33,27 @@ async function loadBlocklist(): Promise<void> {
     }
    }
   });
-  console.log(`Loaded ${blockedDomains.size} domains to block.`);
- } catch (error) {
-  console.error(
-   "Failed to load blocklist:",
-   error instanceof Error ? error.message : String(error),
-  );
- }
+   console.log(`Loaded ${blockedDomains.size} domains from blocklist.`);
+  } catch (error) {
+   console.error(
+    "Failed to load blocklist:",
+    error instanceof Error ? error.message : String(error),
+   );
+  }
 }
-// 2. Function to Forward Allowed Requests
+
+// 2. Load Custom Blocked Domains
+function loadCustomDomains(): void {
+  if (customBlockedDomains.length === 0) return;
+  
+  console.log(`Loading ${customBlockedDomains.length} custom blocked domains...`);
+  customBlockedDomains.forEach(domain => {
+    blockedDomains.add(domain.toLowerCase());
+  });
+  console.log(`Loaded ${blockedDomains.size} total domains to block.`);
+}
+
+// 3. Function to Forward Allowed Requests
 function forwardQuery(queryBuffer: Buffer, rinfo: dgram.RemoteInfo) {
  const client = dgram.createSocket("udp4");
 
@@ -53,7 +66,7 @@ function forwardQuery(queryBuffer: Buffer, rinfo: dgram.RemoteInfo) {
  });
 
  // Forward the query to Google DNS (8.8.8.8)
- client.send(queryBuffer, 53, UPSTREAM_DNS, (err) => {
+ client.send(queryBuffer, UPSTREAM_PORT, UPSTREAM_DNS, (err) => {
   if (err) {
    console.error(err);
    client.close();
@@ -88,8 +101,8 @@ server.on("message", (msg, rinfo) => {
      {
       type: "A",
       name: domain,
-      ttl: 600,
-      data: "0.0.0.0", // Return an invalid IP
+      ttl: DNS_TTL,
+      data: SINKHOLE_IP, // Return an invalid IP
      },
     ],
    });
@@ -117,11 +130,15 @@ server.on("listening", () => {
 });
 
 // Start
-loadBlocklist();
+loadBlocklist().then(() => {
+  loadCustomDomains();
+});
 server.bind(PORT);
 
 // Refresh blocklist periodically
 setInterval(() => {
  blockedDomains.clear();
- loadBlocklist();
+ loadBlocklist().then(() => {
+   loadCustomDomains();
+ });
 }, BLOCKLIST_REFRESH_INTERVAL);
